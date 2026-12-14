@@ -1,4 +1,5 @@
-import { angle, clock, route } from './race.js'
+import { angle, clock } from './race.js'
+import { grid } from './courses.js'
 export const $ = (id) => document.getElementById(id)
 const m = $('map').getContext('2d'),
   g = $('tach').getContext('2d')
@@ -42,8 +43,9 @@ function mini(car, race, vehicles) {
       if (j !== 4) m.fillRect(x - 8, z - 8, 16, 165)
     }
   if (race.active) {
+    const route = race.route
     m.beginPath()
-    const [x, z] = route[race.next - 1] || [0, 44]
+    const [x, z] = route[race.next - 1] || grid
     m.moveTo(x * 1.24, z * 1.24)
     for (const [tx, tz] of route.slice(race.next)) m.lineTo(tx * 1.24, tz * 1.24)
     m.lineWidth = 11
@@ -51,6 +53,7 @@ function mini(car, race, vehicles) {
     m.stroke()
     const [a, b] = route[race.next]
     circle(m, a * 1.24, b * 1.24, 14, 'white', 6)
+    if (race.ghost) circle(m, race.ghost.x * 1.24, race.ghost.z * 1.24, 10, '#82ffff', 5)
   }
   for (const v of vehicles) circle(m, v.x * 1.24, v.z * 1.24, 4, '#313749')
   for (const v of race.rivals) circle(m, v.x * 1.24, v.z * 1.24, 8, '#fc4')
@@ -124,6 +127,7 @@ const districts = [
   ['Ikebukuro', '池袋'],
 ]
 export function hud(car, race, vehicles) {
+  const route = race.route
   mini(car, race, vehicles)
   gauge(car)
   const [name, area] = districts[car.x < -140 ? 4 : car.z > 160 ? 1 : car.z < -190 ? 2 : car.x > 140 ? 3 : 0]
@@ -131,9 +135,10 @@ export function hud(car, race, vehicles) {
   $('area').textContent = area
   $('navigator').hidden = !race.active
   $('mode').textContent = race.active
-    ? `POS ${race.place || 1}/3   ·   GATE ${race.next + 1}/${route.length}`
-    : 'STREET RACE'
-  $('title').textContent = race.active ? clock(Math.max(0, race.time)) + '  ·  Leave' : 'Shinjuku Sprint'
+    ? `${race.solo ? 'TRIAL' : `P${race.place}/3`}   ·   GATE ${race.next + 1}/${route.length}`
+    : race.closedRoads ? 'RETRY  ·  R TO ROAM' : race.solo ? 'TIME TRIAL' : 'STREET RACE'
+  $('title').textContent = race.active ? clock(Math.max(0, race.time)) + '  ·  Leave' : race.course.name
+  $('center').classList.toggle('result', Boolean(race.result))
   $('center').textContent = race.active
     ? race.time < 0
       ? Math.ceil(-race.time)
@@ -141,12 +146,24 @@ export function hud(car, race, vehicles) {
         ? 'GO!'
         : ''
     : race.result || ''
+  const split = $('split')
+  split.hidden = !race.result && !(race.active && race.next > 0)
+  if (!split.hidden) {
+    const delta = race.delta
+    const comparison = delta === null
+      ? clock(race.splits.at(-1))
+      : `${delta > 0 ? '+' : ''}${delta.toFixed(2)} s vs PB`
+    split.dataset.pace = delta === null ? '' : delta > 0 ? 'behind' : 'ahead'
+    split.textContent = race.result
+      ? `${Math.round(race.topSpeed)} km/h peak · ${comparison}${race.record.sessionOnly ? ' · Session only' : ''}`
+      : `G${race.next}  ·  ${comparison}`
+  }
   if (race.active) {
     const [x, z] = route[race.next]
     const a = angle(Math.atan2(x - car.x, car.z - z) - car.yaw)
     const dir = Math.abs(a) > 2.4 ? '↶' : a < -0.46 ? '←' : a > 0.46 ? '→' : '↑'
     $('navigator').textContent =
-      `${dir}   ${Math.round(Math.hypot(x - car.x, z - car.z))} m   ·   ${race.next === route.length - 1 ? 'Finish' : 'Checkpoint'}`
+      `${dir}   ${Math.round(Math.hypot(x - car.x, z - car.z))} m   ·   ${race.course.notes[race.next]}`
   }
   document.querySelector('footer').style.opacity = Math.abs(car.speed) > 3 || race.active ? 0 : 1
 }

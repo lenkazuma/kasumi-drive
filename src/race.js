@@ -1,34 +1,48 @@
-export const route = [
-  [0, 0],
-  [0, -120],
-  [120, -120],
-  [240, -120],
-  [240, 0],
-  [240, 120],
-  [120, 120],
-  [0, 120],
-  [0, 44],
-]
+import { courses, grid, medal } from './courses.js'
+import { capture, playback, Records } from './records.js'
+
+export const route = courses[0].gates
 export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const dist = (p, [x, z]) => Math.hypot(p.x - x, p.z - z)
 export function clock(t) {
-  return `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
+  const ticks = Math.round(t * 100)
+  return `${Math.floor(ticks / 6000)}:${((ticks % 6000) / 100).toFixed(2).padStart(5, '0')}`
 }
 export class Race {
-  constructor() {
-    this.active = false
-    this.rivals = []
-    this.best = Number(localStorage.getItem('kasumi.best')) || Infinity
+  course = courses[0]
+  solo = false
+  showGhost = true
+  records = new Records()
+  active = false
+  rivals = []
+
+  get record() {
+    return this.records.get(this.course, this.solo)
   }
-  start(car) {
-    car.reset(-2.4, 44, 0)
+  get best() {
+    return this.record.time
+  }
+  get route() {
+    return this.course.gates
+  }
+  start(car, course = this.course, solo = this.solo) {
+    this.course = course
+    this.solo = solo
+    this.closedRoads = solo
+    car.reset(-2.4, grid[1], 0)
+    this.frames = []
+    capture(this.frames, 0, car)
+    this.splits = []
+    this.delta = null
+    this.ghost = null
+    this.topSpeed = 0
     this.next = 0
     this.place = 3
     this.active = true
     this.time = -3
     this.result = null
-    this.rivals = [-6.3, -2.4].map((x, i) => ({
+    this.rivals = solo ? [] : [-6.3, -2.4].map((x, i) => ({
       x,
       z: 42 - i * 8,
       yaw: 0,
@@ -42,6 +56,8 @@ export class Race {
   }
   cancel() {
     this.active = false
+    this.closedRoads = false
+    this.ghost = null
     this.rivals = []
     this.result = null
   }
@@ -52,15 +68,51 @@ export class Race {
     }
     this.time += dt
     if (this.time < 0) return
+    const route = this.route
+    this.topSpeed = Math.max(this.topSpeed, Math.hypot(car.vx, car.vz) * 3.6)
+    this.ghost = this.showGhost ? playback(this.record.frames, this.time) : null
+    this.updateRivals(dt, traffic, wet)
+    if (dist(car, route[this.next]) < 11.5) {
+      const bestSplit = this.record.splits[this.next]
+      this.delta = bestSplit === undefined ? null : this.time - bestSplit
+      this.splits.push(this.time)
+      this.next++
+    }
+    const finished = this.next === route.length
+    capture(this.frames, this.time, car, finished)
+    const progress = (p, k) => (k === route.length ? Infinity : k * 1000 - dist(p, route[k]))
+    const score = progress(car, this.next)
+    this.place = 1 + this.rivals.filter((a) => progress(a, a.next) > score || a.next === route.length).length
+    if (finished) this.finish()
+  }
+  finish() {
+    const improved = this.time < this.best
+    if (improved) {
+      this.records.save(this.course, this.solo, { time: this.time, splits: this.splits, frames: this.frames })
+    }
+    const award = medal(this.course, this.time)
+    this.result = [
+      this.solo ? 'Time trial' : `P${this.place} / 3`,
+      clock(this.time),
+      award,
+      improved ? 'NEW BEST' : '',
+    ].filter(Boolean).join('  ·  ')
+    this.resultTime = 7
+    this.active = false
+    this.ghost = null
+    this.rivals = []
+  }
+  updateRivals(dt, traffic, wet) {
+    const route = this.route
     for (const ai of this.rivals) {
       if (ai.next === route.length) continue
       const target = route[ai.next],
-        prev = route[ai.next - 1] || [0, 44],
+        prev = route[ai.next - 1] || grid,
         after = route[ai.next + 1] || target
       const d = dist(ai, target)
       const dir = Math.atan2(target[0] - prev[0], prev[1] - target[1])
-      const corner =
-        after !== target && Math.abs(angle(Math.atan2(after[0] - target[0], target[1] - after[1]) - dir)) > 1
+      const note = this.course.notes[ai.next]
+      const corner = note === 'Left' || note === 'Right'
       let lane = ai.offset
       const sx = Math.sin(dir),
         cz = Math.cos(dir)
@@ -70,6 +122,9 @@ export class Race {
           ahead = dx * sx - dz * cz
         if (ahead > 0 && ahead < 21 && Math.abs(dx * cz + dz * sx) < 2.45) lane = ai.offset > 4 ? 2 : 6
       }
+      // On an inside turn, unwind the lane offset before looking through
+      // the corner. Otherwise the racing line can miss the gate entirely.
+      if (note === 'Left') lane *= clamp((d - 14) / 28, 0, 1)
       const turn = corner ? clamp((17 - d) / 13, 0, 1) : 0
       const x = target[0] - cz * lane + (after[0] - target[0]) * turn * 0.14
       const z = target[1] - sx * lane + (after[1] - target[1]) * turn * 0.14
@@ -83,18 +138,6 @@ export class Race {
       ai.x += ai.vx * dt
       ai.z += ai.vz * dt
       if (d < 9) ai.next++
-    }
-    if (dist(car, route[this.next]) < 11.5) this.next++
-    const progress = (p, k) => (k === route.length ? Infinity : k * 1000 - dist(p, route[k]))
-    const score = progress(car, this.next)
-    this.place = 1 + this.rivals.filter((a) => progress(a, a.next) > score || a.next === route.length).length
-    if (this.next === route.length) {
-      this.active = false
-      this.result = `P${this.place} / 3   ·   ${clock(this.time)}${this.time < this.best ? '   NEW BEST' : ''}`
-      this.resultTime = 6
-      this.best = Math.min(this.best, this.time)
-      localStorage.setItem('kasumi.best', String(this.best))
-      this.rivals = []
     }
   }
 }

@@ -9,8 +9,31 @@ import { city } from './city.js'
 import { atmosphere } from './weather.js'
 import { makeLife } from './life.js'
 import { aeroKit, tireSpray } from './garage.js'
-import { Race, route, angle, clock, contacts } from './race.js'
+import { Race, angle, contacts } from './race.js'
+import { grid } from './courses.js'
+import { raceBoard } from './board.js'
 import { $, hud } from './hud.js'
+
+function ghostCar(source) {
+  const root = source.clone(true)
+  const material = new T.MeshBasicMaterial({
+    color: 0x85fffa, transparent: true, opacity: 0.24, depthWrite: false,
+  })
+  root.traverse((part) => {
+    if (part.isMesh) part.material = material
+  })
+  return {
+    root,
+    update(pose, player) {
+      const distance = pose ? Math.hypot(pose.x - player.x, pose.z - player.z) : 0
+      root.visible = distance > 2
+      if (!root.visible) return
+      material.opacity = Math.min(0.24, (distance - 2) * 0.05)
+      root.position.set(pose.x, 0, pose.z)
+      root.rotation.y = -pose.yaw
+    },
+  }
+}
 
 function sportsCar(source, color) {
   const body = source.clone(true),
@@ -109,12 +132,14 @@ async function main() {
   resize()
   const blocks = city(scene),
     life = makeLife(scene)
-  const car = new Car(-2.4, 44, 0),
+  const car = new Car(-2.4, grid[1], 0),
     sound = new Sound(),
     race = new Race()
   const paints = [0xf1f5ff, 0xff3025, 0x0a65f5, 0xf9c428, 0x201d2e]
   const models = [paints[0], 0xff3722, 0x2873ff].map((c) => sportsCar(model.scene, c))
   models.forEach((m) => scene.add(m.root))
+  const ghost = ghostCar(model.scene)
+  scene.add(ghost.root)
   models[2].kit.visible = true
   const spray = tireSpray(scene)
   const gate = new T.Group()
@@ -152,29 +177,45 @@ async function main() {
     sound.mute(muted || paused)
     $('waves').setAttribute('d', muted ? 'M16 9l6 6m0-6-6 6' : 'M16 8q4 4 0 8m3-11q7 7 0 14')
   }
+  function start(course, solo) {
+    life.clearGrid()
+    race.start(car, course, solo)
+    orbit = 0
+  }
+  const showBoard = raceBoard(race, (course, solo) => {
+    start(course, solo)
+    pause(false)
+  })
   function pause(value) {
     paused = value
     keys.clear()
     updateSound()
     if (value) {
       $('renderer').textContent = `${api}   ·   ${fps} FPS`
-      $('record').textContent =
-        `Shinjuku Sprint   ·   Best: ${Number.isFinite(race.best) ? clock(race.best) : '—'}`
+      showBoard()
       $('spec').disabled = race.active
       dialog.showModal()
-    } else dialog.close()
+    } else {
+      dialog.close()
+      last = windowStart = performance.now()
+      frames = 0
+    }
+  }
+  function leave(resetCar = false) {
+    if (race.closedRoads || resetCar) {
+      life.clearGrid()
+      car.reset(-2.4, grid[1], 0)
+      orbit = 0
+    }
+    race.cancel()
   }
   function reset() {
-    life.clearGrid()
-    if (race.active) race.start(car)
-    else {
-      car.reset(-2.4, 44, 0)
-      race.cancel()
-    }
-    orbit = 0
+    if (race.active) start()
+    else leave(true)
   }
   const actions = {
     Escape: () => pause(!paused),
+    KeyQ: () => pause(!paused),
     KeyC: () => {
       view = (view + 1) % 3
     },
@@ -187,16 +228,13 @@ async function main() {
     },
     KeyR: reset,
     KeyE: () => {
-      if (race.active) race.cancel()
-      else {
-        life.clearGrid()
-        race.start(car)
-        orbit = 0
-      }
+      if (race.active) leave()
+      else start()
     },
   }
   for (const [id, key] of Object.entries({
     event: 'KeyE',
+    board: 'KeyQ',
     weather: 'KeyT',
     sound: 'KeyM',
     pause: 'Escape',
@@ -205,6 +243,10 @@ async function main() {
     $(id).onclick = actions[key]
   $('restart').onclick = () => {
     reset()
+    pause(false)
+  }
+  $('leave').onclick = () => {
+    leave()
     pause(false)
   }
   $('change').onclick = () => {
@@ -225,8 +267,8 @@ async function main() {
   }
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (paused && !['Escape', 'KeyQ'].includes(e.code)) return
     if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Escape') e.preventDefault()
-    if (paused && e.code !== 'Escape') return
     if (!e.repeat) {
       sound.start()
       actions[e.code]?.()
@@ -252,7 +294,7 @@ async function main() {
   }
   const held = (a, b) => Number(keys.has(a) || keys.has(b))
   function frame(now) {
-    const dt = Math.min((now - last) / 1000, 0.075)
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.075))
     last = now
     if (paused) return
     elapsed += dt
@@ -275,8 +317,9 @@ async function main() {
               ? 'Drizzle'
               : 'Cloudy'
     $('showers').style.opacity = target > 0.23 ? 1 : 0
+    const route = race.route
     const racing = race.rivals.filter((a) => a.next < route.length)
-    life.update(dt, car, wet, racing)
+    life.update(dt, car, wet, racing, race.closedRoads)
     const obstacles = life.vehicles.concat(racing)
     const step = 1 / 120
     accumulator += dt
@@ -294,6 +337,7 @@ async function main() {
     }
     flash = Math.max(0, flash - dt)
     models[0].update(car, dt, input.brake || input.handbrake)
+    ghost.update(race.ghost, car)
     spray(car, dt, wet)
     for (let i = 0; i < 2; i++) {
       const ai = race.rivals[i],
@@ -304,7 +348,7 @@ async function main() {
     gate.visible = race.active
     if (race.active) {
       const [x, z] = route[race.next],
-        prev = route[race.next - 1] || [0, 44]
+        prev = route[race.next - 1] || grid
       gate.position.set(x, 0, z)
       gate.rotation.y = x === prev[0] ? 0 : Math.PI / 2
     }

@@ -16,7 +16,7 @@
     <main id="hud" hidden>
       <header>
         <div class="wordmark"><i></i><i></i><i></i>KASUMI <b>DRIVE</b></div>
-        <button id="event" aria-label="Start or leave Shinjuku Sprint">
+        <button id="event">
           <span class="flag">
             <svg viewBox="0 0 24 24" fill="currentColor">
               <path d="M4 3h2v18H4zM7 4h14v11H7z" />
@@ -29,6 +29,7 @@
           <span><small id="mode">STREET RACE</small><strong id="title">Shinjuku Sprint</strong></span>
           <kbd>E</kbd>
         </button>
+        <button id="board">Race board <kbd>Q</kbd> <span>›</span></button>
       </header>
       <aside>
         <button id="weather" title="Weather · T" aria-label="Change weather">
@@ -49,6 +50,7 @@
         </button>
       </aside>
       <div id="navigator" hidden></div>
+      <div id="split" hidden></div>
       <div id="center" role="status"></div>
       <div class="map">
         <canvas id="map" width="420" height="420"></canvas>
@@ -72,18 +74,34 @@
         ><button data-key="KeyS">Brake</button><button data-key="KeyW">Gas</button>
       </div>
     </main>
-    <dialog>
-      <small id="renderer"></small>
-      <h1>Paused</h1>
-      <p>
-        WASD / Arrows &nbsp; Drive · Hold S to reverse<br />Space &nbsp; Handbrake · C &nbsp; Camera · R
-        &nbsp; Reset<br />E &nbsp; Start / leave race · T &nbsp; Weather · M &nbsp; Sound
+    <dialog aria-labelledby="boardTitle">
+      <div class="row">
+        <small>PAUSED &nbsp; / &nbsp; <span id="renderer"></span></small>
+        <button id="resume" autofocus>Resume ×</button>
+      </div>
+      <div class="row">
+        <h1 id="boardTitle">Race board</h1>
+        <div class="modes" role="group" aria-label="Event type">
+          <button id="street">Street race</button>
+          <button id="trial">Time trial</button>
+        </div>
+      </div>
+      <p id="brief"></p>
+      <section id="courses" aria-label="Courses"></section>
+      <div class="row">
+        <button id="toggleGhost" aria-pressed="true">PB ghost · On</button>
+        <button id="launch">Start race →</button>
+      </div>
+      <div class="garage">
+        <button id="restart">Reset car</button>
+        <button id="leave" hidden>Free roam</button>
+        <button id="change">Change paint</button>
+        <button id="spec">Switch to Kasumi GT · Track aero</button>
+      </div>
+      <p class="controls">
+        WASD / Arrows · Drive &nbsp; S · Brake / Reverse &nbsp; Space · Drift &nbsp; C · Camera &nbsp;
+        R · Reset &nbsp; E · Race / Leave &nbsp; T · Weather &nbsp; M · Sound
       </p>
-      <div id="record"></div>
-      <button id="resume">Resume</button>
-      <button id="restart">Reset car</button>
-      <button id="change">Change paint</button>
-      <button id="spec">Switch to Kasumi GT · Track aero</button>
     </dialog>
     <div id="loading">
       <div class="wordmark"><i></i><i></i><i></i>KASUMI <b>DRIVE</b></div>

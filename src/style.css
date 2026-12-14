@@ -14,6 +14,8 @@ body {
   margin: 0;
   overflow: hidden;
   user-select: none;
+}
+#view, #hud {
   touch-action: none;
 }
 [hidden] {
@@ -152,6 +154,33 @@ kbd {
   margin-left: 7px;
   background: white;
   color: #192130;
+}
+#board, #split {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 5px;
+  padding: 6px 12px;
+  font: 700 13px Arial;
+  border-radius: 5px;
+  background: #090f22c9;
+}
+#board span {
+  color: #65ffeb;
+  font-size: 20px;
+}
+#split {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(6% + 44px);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#split[data-pace="ahead"] { color: #65ffeb; }
+#split[data-pace="behind"] { color: #ff91a6; }
+#center.result {
+  font-size: clamp(15px, 3.4vw, 42px);
 }
 aside {
   right: var(--pad);
@@ -298,13 +327,15 @@ footer kbd {
   display: none;
 }
 dialog {
-  background: #0b1025ed;
+  background: radial-gradient(ellipse at 10% 0%, #232b48, #0b1025f5 65%);
   border: 1px solid #ffffff30;
   border-radius: 16px;
   color: white;
   padding: 32px;
   backdrop-filter: blur(20px);
-  width: min(425px, 95vw);
+  width: min(805px, 95vw);
+  max-height: 94dvh;
+  overscroll-behavior: contain;
 }
 dialog::backdrop {
   background: #060b1f91;
@@ -313,14 +344,14 @@ dialog h1 {
   font: 900 italic 40px Arial;
   margin: 10px 0;
 }
-dialog p,
-#record {
+dialog p {
   color: #d2d9ea;
   font-size: 14px;
-  line-height: 1.9;
-  margin-bottom: 20px;
+  line-height: 1.5;
+  margin: 4px 0 16px;
 }
 dialog button {
+  touch-action: pan-y;
   padding: 12px 14px;
   border-radius: 6px;
   background: #ffffff18;
@@ -332,8 +363,79 @@ dialog button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
-#resume {
+.row, .garage, .modes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.row {
+  justify-content: space-between;
+}
+.modes {
+  background: #05091c;
+  border-radius: 8px;
+}
+.modes button {
+  background: transparent;
+  color: #bbc5de;
+}
+.modes [aria-pressed="true"] {
+  color: #101528;
+  background: #e8f4ff;
+}
+#launch {
   background: var(--accent);
+}
+#toggleGhost[aria-pressed="true"] {
+  color: #65ffeb;
+}
+#courses {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 0 0 14px;
+}
+#courses button {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  text-align: left;
+  background: #10162e;
+  border: 1px solid #ffffff36;
+  padding: 15px;
+}
+#courses [aria-pressed="true"] {
+  background: linear-gradient(160deg, #143844, #10162e);
+  border-color: #64f7e5;
+  box-shadow: inset 0 3px #64f7e5;
+}
+#courses svg {
+  height: clamp(72px, 15vh, 145px);
+  width: 100%;
+  color: #c0cce7;
+  background: radial-gradient(#ffffff24 1px, transparent 1px) center / 12px 12px;
+}
+#courses [aria-pressed="true"] svg { color: #64f7e5; }
+#courses strong { font: italic 900 18px Arial; }
+#courses span { font-size: 12px; color: #b9c5da; }
+#courses b { margin: 6px 0; }
+.targets {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.targets i { font-style: normal; }
+.targets i:first-child { color: #ffdc78; }
+.targets i:last-child { color: #f9af8f; }
+.garage {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid #ffffff20;
+}
+.controls {
+  font-size: 12px;
+  margin: 12px 0 0;
 }
 #loading {
   display: flex;
@@ -402,9 +504,23 @@ dialog button:disabled {
   .location {
     display: none;
   }
-  #event kbd {
+  #event kbd, #board kbd, .controls {
     display: none;
   }
+}
+@media (max-width: 755px) {
+  #courses { grid-template-columns: 1fr; }
+  #courses button {
+    grid-template-columns: 26% 1fr;
+    padding: 9px;
+    gap: 3px 12px;
+  }
+  #courses svg { grid-column: 1; grid-row: 1 / 6; height: 100%; max-height: 100px; }
+  #courses b { margin: 0; }
+  #courses strong { font-size: 16px; }
+  #courses small { font-size: 9px; }
+  .targets { max-width: 190px; }
+  dialog button { padding: 10px; font-size: 12px; }
 }
 @media (max-width: 660px), (max-height: 510px) {
   :root {
@@ -430,9 +546,10 @@ dialog button:disabled {
     padding: 0;
   }
   #navigator {
-    top: 95px;
+    top: 122px;
     font-size: 13px;
   }
+  #split { top: 158px; }
   #center {
     font-size: 24px;
     top: 37%;
@@ -446,4 +563,12 @@ dialog button:disabled {
   dialog p {
     font-size: 12px;
   }
+}
+@media (max-height: 510px) and (min-width: 560px) {
+  #navigator { top: 14px; padding: 8px; }
+  #split { top: 48px; }
+  #courses svg { height: 55px; }
+  #courses button { padding: 8px; }
+  dialog h1 { margin: 0; }
+  dialog p { margin-bottom: 6px; }
 }

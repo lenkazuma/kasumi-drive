@@ -433,15 +433,15 @@ export function makeLife(scene) {
     transform.updateMatrix()
     draw(matrix.multiplyMatrices(parent, transform.matrix), color)
   }
-  function update(dt, player, wet = 1, rivals = []) {
+  function update(dt, player, wet = 1, rivals = [], closedRoads = false) {
     time += dt
-    const steps = Math.ceil(dt / 0.05)
+    const steps = closedRoads ? 0 : Math.ceil(dt / 0.05)
     const obstacles = [player, ...rivals]
     for (let i = 0; i < steps; i++) step(dt / steps, obstacles)
     for (const mesh of batches) mesh.count = 0
     vehicles.length = 0
     beamMat.opacity = 0.085 + 0.12 * wet
-    for (const c of fleet) {
+    for (const c of closedRoads ? [] : fleet) {
       if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 180 ** 2) continue
       const v = c.collision
       v.x = c.x

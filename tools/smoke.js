@@ -6,6 +6,15 @@ const base = process.argv[2] || 'http://127.0.0.1:5184/'
 const width = Number(process.env.WIDTH) || 1440,
   height = Number(process.env.HEIGHT) || 900
 const page = await browser.newPage({ viewport: { width, height }, hasTouch: !!process.env.TOUCH })
+// A synthetic PB lets the smoke check exercise the actual ghost mesh without
+// automating a full driving lap. This browser context is discarded on exit.
+await page.addInitScript(() => {
+  localStorage.setItem('kasumi.v1.ikebukuro.trial', JSON.stringify({
+    time: 90,
+    splits: Array.from({ length: 15 }, (_, i) => (i + 1) * 6),
+    frames: [[0, -240, 4400, 0], [1000, -240, 3200, 0], [90000, -240, 4400, 0]],
+  }))
+})
 const errors = []
 page.on('pageerror', (e) => {
   errors.push(e.message)
@@ -36,6 +45,31 @@ try {
     page.screenshot({ path: `captures/${process.env.PREFIX || ''}${name}.jpg`, quality: 94 })
   await shot('street')
   console.log('Canvas', await page.evaluate(() => [view.width, view.height]))
+  await page.click('#board')
+  assert.equal(await page.locator('#courses button').count(), 3)
+  await page.click('#trial')
+  await page.getByRole('button', { name: /Ikebukuro Switch/ }).first().click()
+  assert.match(await page.innerText('#courses'), /Silver 1:30.00 ◆/)
+  await shot('board')
+  await page.click('#launch')
+  await page.waitForFunction(() => document.getElementById('mode').textContent.includes('TRIAL'))
+  assert.match(await page.innerText('#mode'), /1\/15/)
+  if (!process.env.SHORT) {
+    await page.waitForFunction(() => document.getElementById('title').textContent.startsWith('0:01'))
+    await shot('ghost')
+  }
+  await page.keyboard.press('q')
+  await page.click('#street')
+  await page.click('#courses button:first-child')
+  await page.click('#resume')
+  assert.match(await page.innerText('#mode'), /TRIAL/)
+  await page.keyboard.press('Escape')
+  await page.click('#street')
+  await page.click('#courses button:first-child')
+  await page.click('#launch')
+  await page.waitForFunction(() => document.getElementById('mode').textContent.includes('1/9'))
+  await page.keyboard.press('e')
+  await page.waitForSelector('#navigator', { state: 'hidden' })
   if (!process.env.SHORT) {
     await page.keyboard.down('w')
     await page.waitForTimeout(2600)
