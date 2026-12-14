@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#111527" />
+    <title>Kasumi Drive — Tokyo after rain</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23ff3157' d='M0 35 16 5h8L8 35zm12 0L28 5h12L24 35z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <main id="hud" hidden>
+      <header>
+        <div class="wordmark"><i></i><i></i><i></i>KASUMI <b>DRIVE</b></div>
+        <button id="event" aria-label="Start or leave Shinjuku Sprint">
+          <span class="flag">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M4 3h2v18H4zM7 4h14v11H7z" />
+              <path
+                fill="#1c1a29"
+                d="M7 4h3.5v3.7H7zm7 0h3.5v3.7H14zm-3.5 3.7H14v3.6h-3.5zm7 0H21v3.6h-3.5zM7 11.3h3.5V15H7zm7 0h3.5V15H14z"
+              />
+            </svg>
+          </span>
+          <span><small id="mode">STREET RACE</small><strong id="title">Shinjuku Sprint</strong></span>
+          <kbd>E</kbd>
+        </button>
+      </header>
+      <aside>
+        <button id="weather" title="Weather · T" aria-label="Change weather">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 15a4 4 0 0 1 0-8 6 6 0 0 1 11.6 1 3.5 3.5 0 1 1 .5 7H6Z" />
+            <path id="showers" d="m8 18-1 2m6-2-1 2m6-2-1 2" />
+          </svg>
+          <span id="weatherName">Rain</span>
+        </button>
+        <button id="sound" title="Sound · M" aria-label="Toggle sound">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            <path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14" />
+          </svg>
+        </button>
+        <button id="pause" title="Pause · Esc" aria-label="Pause">
+          <svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14" /></svg>
+        </button>
+      </aside>
+      <div id="navigator" hidden></div>
+      <div id="center" role="status"></div>
+      <div class="map">
+        <canvas id="map" width="420" height="420"></canvas>
+        <div class="location"><span></span><b id="district">Shinjuku</b> <em id="area">新宿</em></div>
+      </div>
+      <div class="dial">
+        <canvas id="tach" width="510" height="420"></canvas>
+        <div id="gear">1</div>
+        <div id="speed">000</div>
+        <div class="units">KM/H</div>
+      </div>
+      <footer>
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
+        <span><kbd>Space</kbd> Drift</span>
+        <span><kbd>C</kbd> Camera</span>
+        <span><kbd>R</kbd> Reset</span>
+      </footer>
+      <div id="touch">
+        <button data-key="KeyA" aria-label="Left">‹</button
+        ><button data-key="KeyD" aria-label="Right">›</button> <button data-key="Space">Drift</button
+        ><button data-key="KeyS">Brake</button><button data-key="KeyW">Gas</button>
+      </div>
+    </main>
+    <dialog>
+      <small id="renderer"></small>
+      <h1>Paused</h1>
+      <p>
+        WASD / Arrows &nbsp; Drive · Hold S to reverse<br />Space &nbsp; Handbrake · C &nbsp; Camera · R
+        &nbsp; Reset<br />E &nbsp; Start / leave race · T &nbsp; Weather · M &nbsp; Sound
+      </p>
+      <div id="record"></div>
+      <button id="resume">Resume</button>
+      <button id="restart">Reset car</button>
+      <button id="change">Change paint</button>
+      <button id="spec">Switch to Kasumi GT · Track aero</button>
+    </dialog>
+    <div id="loading">
+      <div class="wordmark"><i></i><i></i><i></i>KASUMI <b>DRIVE</b></div>
+      <span>Loading Shinjuku…</span>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
