@@ -67,7 +67,8 @@ function sportsCar(source, color) {
     body.rotation.set(p.pitch || 0, 0, p.roll || 0)
     for (const w of wheels) {
       w.rotation.order = 'YXZ'
-      w.rotation.x -= ((p.speed ?? p.pace) * dt) / 0.34
+      // The wheel pivots sit one rolling radius above the model's ground plane.
+      w.rotation.x -= ((p.speed ?? p.pace) * dt) / w.position.y
       if (w.name[0] === 'F') w.rotation.y = -p.steer || 0
     }
     tail.emissiveIntensity = brake ? 6 : 2.1
