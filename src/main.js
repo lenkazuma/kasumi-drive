@@ -318,23 +318,21 @@ async function main() {
               : 'Cloudy'
     $('showers').style.opacity = target > 0.23 ? 1 : 0
     const route = race.route
-    const racing = race.rivals.filter((a) => a.next < route.length)
-    life.update(dt, car, wet, racing, race.closedRoads)
-    const obstacles = life.vehicles.concat(racing)
     const step = 1 / 120
     accumulator += dt
     while (accumulator >= step) {
-      race.update(step, car, life.vehicles, wet)
-      if (!race.active || race.time >= 0) {
-        car.step(step, input, wet)
-        const hit = contacts(car, obstacles)
-        if (hit > 2 && flash < 0.03) {
-          flash = 0.19
-          sound.crash(Math.min(1, hit / 20))
-        }
+      const racing = race.rivals.filter((a) => a.next < route.length)
+      life.advance(step, car, racing, race.closedRoads)
+      if (!race.active || race.time >= 0) car.step(step, input, wet)
+      // In a race the shared solver handles the player and opponents together.
+      const hit = race.update(step, car, life.vehicles, wet) ?? contacts(car, life.vehicles)
+      if (hit > 2 && flash < 0.03) {
+        flash = 0.19
+        sound.crash(Math.min(1, hit / 20))
       }
       accumulator -= step
     }
+    life.draw(car, wet, race.closedRoads)
     flash = Math.max(0, flash - dt)
     models[0].update(car, dt, input.brake || input.handbrake)
     ghost.update(race.ghost, car)
@@ -343,7 +341,7 @@ async function main() {
       const ai = race.rivals[i],
         m = models[i + 1]
       m.root.visible = Boolean(ai && ai.next < route.length)
-      if (m.root.visible) m.update(ai, dt)
+      if (m.root.visible) m.update(ai, dt, ai.braking)
     }
     gate.visible = race.active
     if (race.active) {

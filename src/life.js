@@ -286,6 +286,18 @@ function traffic(rand, pick) {
       // roundoff at a standstill must never give a waiting car right of way.
       if (Math.abs(c.distance) < 9.5) nodes[c.node] = c.axis
     }
+    // Yield before the stop line to racers approaching a junction. Cars
+    // already in the intersection keep moving and remain solid obstacles.
+    if (obstacles.length > 1) {
+      const bothAxes = 3
+      for (const p of obstacles) {
+        const i = Math.round(p.x / BLOCK), j = Math.round(p.z / BLOCK)
+        const dx = i * BLOCK - p.x, dz = j * BLOCK - p.z
+        const speed = Math.hypot(p.vx, p.vz)
+        if (speed > 3 && dx * p.vx + dz * p.vz > 0 && Math.hypot(dx, dz) < 13 + speed * 1.45)
+          nodes[(i + 4) * 9 + j + 4] = bothAxes
+      }
+    }
     for (const c of fleet) {
       const gap = (fleet[c.next].s - c.s + c.length) % c.length || c.length
       let free = gap - 6.4
@@ -433,16 +445,18 @@ export function makeLife(scene) {
     transform.updateMatrix()
     draw(matrix.multiplyMatrices(parent, transform.matrix), color)
   }
-  function update(dt, player, wet = 1, rivals = [], closedRoads = false) {
+  function advance(dt, player, rivals = [], closedRoads = false) {
     time += dt
-    const steps = closedRoads ? 0 : Math.ceil(dt / 0.05)
+    vehicles.length = 0
+    if (closedRoads) return
+    const steps = Math.ceil(dt / 0.05)
     const obstacles = [player, ...rivals]
     for (let i = 0; i < steps; i++) step(dt / steps, obstacles)
-    for (const mesh of batches) mesh.count = 0
-    vehicles.length = 0
-    beamMat.opacity = 0.085 + 0.12 * wet
-    for (const c of closedRoads ? [] : fleet) {
-      if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 180 ** 2) continue
+    for (const c of fleet) {
+      // Rendering is player-centred. Distant rivals still need local traffic
+      // for both braking lookahead and contact resolution.
+      if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 180 ** 2 &&
+          !rivals.some((a) => (c.x - a.x) ** 2 + (c.z - a.z) ** 2 < 70 ** 2)) continue
       const v = c.collision
       v.x = c.x
       v.z = c.z
@@ -450,6 +464,13 @@ export function makeLife(scene) {
       v.vx = c.vx
       v.vz = c.vz
       vehicles.push(v)
+    }
+  }
+  function draw(player, wet = 1, closedRoads = false) {
+    for (const mesh of batches) mesh.count = 0
+    beamMat.opacity = 0.085 + 0.12 * wet
+    for (const c of closedRoads ? [] : fleet) {
+      if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 180 ** 2) continue
       const [body, trim, lamps] = autos[c.type]
       const m = place(c.x, 0, c.z, c.yaw, 1, 1, 1)
       body(m, c.color)
@@ -488,6 +509,10 @@ export function makeLife(scene) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
   }
+  function update(dt, player, wet = 1, rivals = [], closedRoads = false) {
+    advance(dt, player, rivals, closedRoads)
+    draw(player, wet, closedRoads)
+  }
   update(0, { x: -2.4, z: 44 })
   function clearGrid() {
     for (const [i, c] of fleet.entries()) {
@@ -496,5 +521,5 @@ export function makeLife(scene) {
       pose(c)
     }
   }
-  return { update, vehicles, clearGrid }
+  return { update, advance, draw, vehicles, clearGrid }
 }

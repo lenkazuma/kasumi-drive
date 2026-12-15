@@ -1,5 +1,7 @@
 import { courses, grid, medal } from './courses.js'
 import { capture, playback, Records } from './records.js'
+import { solveContacts } from './contacts.js'
+export { contacts } from './contacts.js'
 
 export const route = courses[0].gates
 export const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -51,7 +53,10 @@ export class Race {
       vx: 0,
       vz: 0,
       max: 25 + i * 3.4,
-      offset: i ? 2.4 : 5.7,
+      offset: i ? 2.4 : 6.3,
+      lane: i ? 2.4 : 6.3,
+      stopped: 0,
+      reverse: 0,
     }))
   }
   cancel() {
@@ -67,11 +72,11 @@ export class Race {
       return
     }
     this.time += dt
-    if (this.time < 0) return
+    if (this.time < 0) return 0
     const route = this.route
     this.topSpeed = Math.max(this.topSpeed, Math.hypot(car.vx, car.vz) * 3.6)
     this.ghost = this.showGhost ? playback(this.record.frames, this.time) : null
-    this.updateRivals(dt, traffic, wet)
+    const hit = this.updateRivals(Math.min(dt, this.time), car, traffic, wet)
     if (dist(car, route[this.next]) < 11.5) {
       const bestSplit = this.record.splits[this.next]
       this.delta = bestSplit === undefined ? null : this.time - bestSplit
@@ -84,6 +89,7 @@ export class Race {
     const score = progress(car, this.next)
     this.place = 1 + this.rivals.filter((a) => progress(a, a.next) > score || a.next === route.length).length
     if (finished) this.finish()
+    return hit
   }
   finish() {
     const improved = this.time < this.best
@@ -102,81 +108,91 @@ export class Race {
     this.ghost = null
     this.rivals = []
   }
-  updateRivals(dt, traffic, wet) {
+  updateRivals(dt, car, traffic, wet) {
     const route = this.route
-    for (const ai of this.rivals) {
-      if (ai.next === route.length) continue
+    const drivers = [car, ...this.rivals.filter((a) => a.next < route.length)]
+    const obstacles = drivers.concat(traffic)
+    for (let i = 1; i < drivers.length; i++) {
+      const ai = drivers[i]
       const target = route[ai.next],
-        prev = route[ai.next - 1] || grid,
-        after = route[ai.next + 1] || target
+        prev = route[ai.next - 1] || grid
       const d = dist(ai, target)
       const dir = Math.atan2(target[0] - prev[0], prev[1] - target[1])
       const note = this.course.notes[ai.next]
       const corner = note === 'Left' || note === 'Right'
-      let lane = ai.offset
       const sx = Math.sin(dir),
         cz = Math.cos(dir)
-      for (const v of traffic) {
-        const dx = v.x - ai.x,
-          dz = v.z - ai.z,
-          ahead = dx * sx - dz * cz
-        if (ahead > 0 && ahead < 21 && Math.abs(dx * cz + dz * sx) < 2.45) lane = ai.offset > 4 ? 2 : 6
-      }
-      // On an inside turn, unwind the lane offset before looking through
-      // the corner. Otherwise the racing line can miss the gate entirely.
-      if (note === 'Left') lane *= clamp((d - 14) / 28, 0, 1)
-      const turn = corner ? clamp((17 - d) / 13, 0, 1) : 0
-      const x = target[0] - cz * lane + (after[0] - target[0]) * turn * 0.14
-      const z = target[1] - sx * lane + (after[1] - target[1]) * turn * 0.14
-      const wanted = Math.atan2(x - ai.x, ai.z - z)
+      const lateral = (target[0] - ai.x) * cz + (target[1] - ai.z) * sx
+      const ahead = (target[0] - ai.x) * sx - (target[1] - ai.z) * cz
+      const limit = planPass(ai, lateral, sx, cz, obstacles, corner ? ahead : Infinity, wet)
+      const lane = ai.lane
+      // Aim a few car lengths ahead instead of steering at a gate up to 120 m away.
+      const back = Math.max(0, ahead - Math.max(5, ai.pace * 0.48))
+      const x = target[0] - sx * back - cz * lane
+      const z = target[1] + cz * back - sx * lane
+      // When pinned nose-first against a stopped car, back up for steering
+      // room. Reverse moves through the same solver, never a position warp.
+      const backing = ai.reverse > 0
+      const wanted = backing ? dir : Math.atan2(x - ai.x, ai.z - z)
       ai.yaw += clamp(angle(wanted - ai.yaw), -dt * 1.8, dt * 1.8)
       const desired =
-        (corner ? Math.min(ai.max, Math.sqrt(85 + 13 * Math.max(0, d - 14))) : ai.max) * (1 - wet * 0.11)
-      ai.pace += clamp(desired - ai.pace, -dt * 9, dt * 4.6)
+        (corner ? Math.min(ai.max, Math.sqrt(104 + 18 * Math.max(0, d - 5))) : ai.max) * (1 - wet * 0.065)
+      const targetSpeed = backing ? -3.5 : Math.min(limit, desired)
+      ai.braking = targetSpeed < ai.pace - 0.3
+      ai.pace += clamp(targetSpeed - ai.pace, -dt * 9, dt * 6.4)
       ai.vx = Math.sin(ai.yaw) * ai.pace
       ai.vz = -Math.cos(ai.yaw) * ai.pace
       ai.x += ai.vx * dt
       ai.z += ai.vz * dt
-      if (d < 9) ai.next++
     }
+    const hit = solveContacts(drivers, traffic)
+    for (let i = 1; i < drivers.length; i++) {
+      const ai = drivers[i]
+      // Carry the impact through to the next steering step, including a full stop.
+      ai.pace = clamp(ai.vx * Math.sin(ai.yaw) - ai.vz * Math.cos(ai.yaw), ai.reverse > 0 ? -3.5 : 0, ai.max)
+      ai.stopped = ai.reverse <= 0 && ai.pace < 0.5 ? ai.stopped + dt : 0
+      ai.reverse = Math.max(0, ai.reverse - dt)
+      if (ai.stopped > 0.65) ai.reverse = 0.85
+      const note = this.course.notes[ai.next]
+      if (dist(ai, route[ai.next]) < (note === 'Left' || note === 'Right' ? 5.4 : 9)) ai.next++
+    }
+    return hit
   }
 }
 
-// Resolve contact at two points along the chassis. Each block is a solid AABB.
-export function contacts(car, vehicles) {
-  let hit = 0
-  function resolve(nx, nz, overlap, vx = 0, vz = 0) {
-    car.x += nx * overlap
-    car.z += nz * overlap
-    const closing = (vx - car.vx) * nx + (vz - car.vz) * nz
-    if (closing <= 0) return
-    car.vx += nx * closing * 1.17
-    car.vz += nz * closing * 1.17
-    hit = Math.max(hit, closing)
-  }
-  for (const u of [-1.22, 1.22]) {
-    const x = car.x + Math.sin(car.yaw) * u,
-      z = car.z - Math.cos(car.yaw) * u
-    const dx = x - 120 * Math.round(x / 120),
-      dz = z - 120 * Math.round(z / 120)
-    const ax = Math.abs(dx),
-      az = Math.abs(dz)
-    if (Math.abs(x) > 488) resolve(-Math.sign(x), 0, Math.abs(x) - 488)
-    if (Math.abs(z) > 488) resolve(0, -Math.sign(z), Math.abs(z) - 488)
-    if (ax > 8 && az > 8) {
-      if (ax < az) resolve(-Math.sign(dx), 0, ax - 8)
-      else resolve(0, -Math.sign(dz), az - 8)
-    }
-    for (const v of vehicles) {
-      if (Math.abs(v.x - x) > 4 || Math.abs(v.z - z) > 4) continue
-      const sx = Math.sin(v.yaw),
-        cz = Math.cos(v.yaw)
-      const f = clamp((x - v.x) * sx - (z - v.z) * cz, -1.2, 1.2)
-      const ox = x - v.x - sx * f,
-        oz = z - v.z + cz * f,
-        d = Math.hypot(ox, oz)
-      if (d < 1.92 && d > 0.00001) resolve(ox / d, oz / d, 1.92 - d, v.vx, v.vz)
+// Compare the two left-hand lanes and the centre passing line in road space.
+// Keep the selected line while alongside a slower car, then return when clear.
+const lanes = [6.3, 2.4, 0]
+function planPass(ai, lateral, sx, cz, obstacles, toTurn, wet) {
+  const preferred = toTurn < 52 || ai.reverse > 0 ? 0 : ai.offset
+  const cost = lanes.map((lane) => Math.abs(lane - preferred) + (lane === ai.lane ? 0 : 2))
+  const limits = [Infinity, Infinity, Infinity]
+  for (const v of obstacles) {
+    if (v === ai) continue
+    const dx = v.x - ai.x, dz = v.z - ai.z
+    const ahead = dx * sx - dz * cz
+    if (ahead < -7 || ahead > Math.min(toTurn + 3, 22 + ai.pace * 1.3)) continue
+    const side = dx * cz + dz * sx
+    if (Math.abs(side) > 12) continue
+    const otherLane = lateral - side
+    const speed = (v.vx ?? 0) * sx - (v.vz ?? 0) * cz
+    const crossing = Math.abs(Math.cos(v.yaw) * sx - Math.sin(v.yaw) * cz) > 0.65
+    if (crossing && Math.abs(otherLane) > 7.5) continue
+    const width = crossing ? 3.6 : 2.25
+    const closing = ahead > 0 && Math.abs(side) < width && speed < ai.pace + 1
+    const gap = Math.max(0, ahead - (crossing ? 4.4 : 5.3))
+    const follow = closing ? Math.sqrt(Math.max(0, speed) ** 2 + (18 - 4 * wet) * gap) : Infinity
+    for (let j = 0; j < lanes.length; j++) {
+      const blocked = Math.abs(lanes[j] - otherLane) < width
+      const cutsAcross = (lanes[j] - otherLane) * side < 0
+      if (blocked) cost[j] += 80 - Math.max(0, ahead)
+      else if (cutsAcross && ahead < Math.max(8, ai.pace)) cost[j] += 100
+      // If the planned line clears the other car, keep enough speed to
+      // complete the lane change. A genuinely blocked line must stop.
+      limits[j] = Math.min(limits[j], blocked ? follow : Math.max(5, follow))
     }
   }
-  return hit
+  const choice = toTurn < 11 ? 2 : cost.indexOf(Math.min(...cost))
+  ai.lane = lanes[choice]
+  return limits[choice]
 }
